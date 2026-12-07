@@ -11,9 +11,11 @@ use forge::sys::imgui::ImVec2;
 
 use tables::*;
 
-// ============ 配置（16 套组合）============
+// ============ 配置 ============
 macro_rules! slot_fields {
     ($( $i:expr => ($en:ident, $m:ident, $c:ident, $a:ident, $b:ident, $c2:ident, $name:ident) ),* $(,)?) => {
+        const MAX_PRESETS: usize = [$($i),*].len();
+
         #[derive(Clone, forge::IniDeserialize, forge::IniSerialize, Default)]
         struct Config {
             $( $en: bool, $m: u8, $c: u8, $a: u8, $b: u8, $c2: u8, $name: String, )*
@@ -33,8 +35,7 @@ macro_rules! slot_fields {
         fn get_slot(cfg: &mut Config, i: usize) -> (&mut bool, &mut u8, &mut u8, &mut u8, &mut u8, &mut u8) {
             match i {
                 $( $i => (&mut cfg.$en, &mut cfg.$m, &mut cfg.$c, &mut cfg.$a, &mut cfg.$b, &mut cfg.$c2), )*
-                _ => (&mut cfg.slot15_enabled, &mut cfg.slot15_meal, &mut cfg.slot15_combo,
-                      &mut cfg.slot15_ska, &mut cfg.slot15_skb, &mut cfg.slot15_skc),
+                _ => unreachable!(),
             }
         }
     };
@@ -57,9 +58,47 @@ slot_fields!(
     13 => (slot13_enabled, slot13_meal, slot13_combo, slot13_ska, slot13_skb, slot13_skc, slot13_name),
     14 => (slot14_enabled, slot14_meal, slot14_combo, slot14_ska, slot14_skb, slot14_skc, slot14_name),
     15 => (slot15_enabled, slot15_meal, slot15_combo, slot15_ska, slot15_skb, slot15_skc, slot15_name),
+    16 => (slot16_enabled, slot16_meal, slot16_combo, slot16_ska, slot16_skb, slot16_skc, slot16_name),
+    17 => (slot17_enabled, slot17_meal, slot17_combo, slot17_ska, slot17_skb, slot17_skc, slot17_name),
+    18 => (slot18_enabled, slot18_meal, slot18_combo, slot18_ska, slot18_skb, slot18_skc, slot18_name),
+    19 => (slot19_enabled, slot19_meal, slot19_combo, slot19_ska, slot19_skb, slot19_skc, slot19_name),
+    20 => (slot20_enabled, slot20_meal, slot20_combo, slot20_ska, slot20_skb, slot20_skc, slot20_name),
+    21 => (slot21_enabled, slot21_meal, slot21_combo, slot21_ska, slot21_skb, slot21_skc, slot21_name),
+    22 => (slot22_enabled, slot22_meal, slot22_combo, slot22_ska, slot22_skb, slot22_skc, slot22_name),
+    23 => (slot23_enabled, slot23_meal, slot23_combo, slot23_ska, slot23_skb, slot23_skc, slot23_name),
+    24 => (slot24_enabled, slot24_meal, slot24_combo, slot24_ska, slot24_skb, slot24_skc, slot24_name),
+    25 => (slot25_enabled, slot25_meal, slot25_combo, slot25_ska, slot25_skb, slot25_skc, slot25_name),
+    26 => (slot26_enabled, slot26_meal, slot26_combo, slot26_ska, slot26_skb, slot26_skc, slot26_name),
+    27 => (slot27_enabled, slot27_meal, slot27_combo, slot27_ska, slot27_skb, slot27_skc, slot27_name),
+    28 => (slot28_enabled, slot28_meal, slot28_combo, slot28_ska, slot28_skb, slot28_skc, slot28_name),
+    29 => (slot29_enabled, slot29_meal, slot29_combo, slot29_ska, slot29_skb, slot29_skc, slot29_name),
+    30 => (slot30_enabled, slot30_meal, slot30_combo, slot30_ska, slot30_skb, slot30_skc, slot30_name),
+    31 => (slot31_enabled, slot31_meal, slot31_combo, slot31_ska, slot31_skb, slot31_skc, slot31_name),
+    32 => (slot32_enabled, slot32_meal, slot32_combo, slot32_ska, slot32_skb, slot32_skc, slot32_name),
+    33 => (slot33_enabled, slot33_meal, slot33_combo, slot33_ska, slot33_skb, slot33_skc, slot33_name),
+    34 => (slot34_enabled, slot34_meal, slot34_combo, slot34_ska, slot34_skb, slot34_skc, slot34_name),
+    35 => (slot35_enabled, slot35_meal, slot35_combo, slot35_ska, slot35_skb, slot35_skc, slot35_name),
+    36 => (slot36_enabled, slot36_meal, slot36_combo, slot36_ska, slot36_skb, slot36_skc, slot36_name),
+    37 => (slot37_enabled, slot37_meal, slot37_combo, slot37_ska, slot37_skb, slot37_skc, slot37_name),
+    38 => (slot38_enabled, slot38_meal, slot38_combo, slot38_ska, slot38_skb, slot38_skc, slot38_name),
+    39 => (slot39_enabled, slot39_meal, slot39_combo, slot39_ska, slot39_skb, slot39_skc, slot39_name),
 );
 
 const UNSELECTED: u8 = u8::MAX;
+const MEAL_SYSTEMS: [&core::ffi::CStr; 4] = [c"攻击力", c"防御力", c"属性耐性", c"无系统"];
+
+fn meal_systems(record: &[u8; 35]) -> [bool; MEAL_SYSTEMS.len()] {
+    let attack = record[0x0D] != 0;
+    let defense = record[0x0E] != 0;
+    let resistance = record[0x0F..=0x13].iter().any(|&value| value != 0);
+    [attack, defense, resistance, !(attack || defense || resistance)]
+}
+
+fn primary_meal_system(meal: u8) -> u8 {
+    KCM_RECORDS.get(meal as usize)
+        .and_then(|record| meal_systems(record).iter().position(|&included| included))
+        .map_or(UNSELECTED, |system| system as u8)
+}
 
 /// 某猫饭（kcm 索引）的技能组
 fn meal_group(kcm_idx: usize) -> u32 {
@@ -103,7 +142,7 @@ fn load_config() {
 }
 
 fn save_config(config: &mut Config) -> Result<(), alloc::string::String> {
-    for index in 0..16 {
+    for index in 0..MAX_PRESETS {
         let (enabled, meal, combo, first, second, third) = get_slot(config, index);
         if !*enabled {
             continue;
@@ -238,23 +277,43 @@ unsafe fn combo_select(
     current: &mut u8,
     items: &[*const core::ffi::c_char],
 ) {
+    combo_select_with_preview(label, current, items, c"请选择", false);
+}
+
+unsafe fn combo_select_with_preview(
+    label: &core::ffi::CStr,
+    current: &mut u8,
+    items: &[*const core::ffi::c_char],
+    placeholder: &core::ffi::CStr,
+    scroll_to_selection: bool,
+) {
+    use forge::imgui;
+
     let preview = items.get(*current as usize).copied().filter(|ptr| !ptr.is_null())
         .map(|ptr| core::ffi::CStr::from_ptr(ptr))
-        .unwrap_or(c"请选择");
+        .unwrap_or(placeholder);
     let flags = forge::sys::imgui::ImGuiSelectableFlags::None;
     let size = ImVec2::new(0.0, 0.0);
-    if forge::imgui::begin_combo(label, preview, forge::sys::imgui::ImGuiComboFlags::None) {
+    if imgui::begin_combo(label, preview, forge::sys::imgui::ImGuiComboFlags::None) {
+        let opening = scroll_to_selection && imgui::is_window_appearing();
+        if opening && *current == UNSELECTED {
+            imgui::set_scroll_y(0.0);
+        }
         for (i, &item) in items.iter().enumerate() {
             if !item.is_null() {
-                forge::imgui::push_id(forge::imgui::Id::Int(i as u32));
+                imgui::push_id(imgui::Id::Int(i as u32));
                 let mut selected = i == *current as usize;
-                if forge::imgui::selectable_toggle(core::ffi::CStr::from_ptr(item), &mut selected, flags, size) {
+                if imgui::selectable_toggle(core::ffi::CStr::from_ptr(item), &mut selected, flags, size) {
                     *current = i as u8;
                 }
-                forge::imgui::pop_id();
+                if opening && i == *current as usize {
+                    imgui::set_item_default_focus();
+                    imgui::set_scroll_here_y(0.5);
+                }
+                imgui::pop_id();
             }
         }
-        forge::imgui::end_combo();
+        imgui::end_combo();
     }
 }
 
@@ -290,19 +349,51 @@ impl MealPreset {
 
 struct Editor {
     draft: MealPreset,
+    system: u8,
     selected: Option<usize>,
     rename: [u8; 128],
 }
 
-static mut EDITOR: Editor = Editor {
-    draft: MealPreset::EMPTY,
-    selected: None,
-    rename: [0; 128],
-};
+impl Editor {
+    const EMPTY: Self = Self {
+        draft: MealPreset::EMPTY,
+        system: UNSELECTED,
+        selected: None,
+        rename: [0; 128],
+    };
+}
 
-unsafe fn render_editor(draft: &mut MealPreset) {
+static mut EDITOR: Editor = Editor::EMPTY;
+
+unsafe fn render_editor(editor: &mut Editor) {
+    use forge::imgui;
+
+    let draft = &mut editor.draft;
+    let old_system = editor.system;
+    let system_items = MEAL_SYSTEMS.map(|label| label.as_ptr());
+    let system_width = imgui::calc_text_size("请选择系统", false, 0.0).x + imgui::get_frame_height() * 2.0;
+    imgui::set_next_item_width(system_width.min(imgui::get_content_region_avail().x * 0.5));
+    combo_select_with_preview(c"##菜品系统", &mut editor.system, &system_items, c"请选择系统", false);
+    if editor.system != old_system {
+        *draft = MealPreset::EMPTY;
+    }
+
+    let has_system = (editor.system as usize) < MEAL_SYSTEMS.len();
+    let mut meals = [core::ptr::null(); MEAL_NAME_COUNT];
+    if has_system {
+        for (index, (item, record)) in meals.iter_mut().zip(&KCM_RECORDS).enumerate() {
+            if meal_systems(record)[editor.system as usize] {
+                *item = MEAL_CS[index];
+            }
+        }
+    }
+    imgui::same_line(0.0, -1.0);
+    imgui::set_next_item_width(-1.0);
+    imgui::begin_disabled(!has_system);
     let old_meal = draft.meal;
-    combo_select(c"猫饭", &mut draft.meal, &*core::ptr::addr_of!(MEAL_CS));
+    combo_select_with_preview(c"##主菜品", &mut draft.meal, &meals,
+        if has_system { c"请选择主菜品" } else { c"" }, true);
+    imgui::end_disabled();
     if draft.meal != old_meal {
         draft.combo = UNSELECTED;
         draft.skills = [UNSELECTED; 3];
@@ -381,19 +472,19 @@ fn render_menu() {
         if !NATIVE_MENU_READY.load(core::sync::atomic::Ordering::Acquire) {
             text_zh("当前游戏版本无法接入原版点餐");
         }
-        render_editor(&mut editor.draft);
+        render_editor(editor);
 
         if forge::imgui::button(c"另存为组合", size) {
             let mut next = config.clone();
             compact_presets(&mut next);
-            if let Some(index) = (0..16).find(|&i| MealPreset::read(&mut next, i).is_none()) {
+            if let Some(index) = (0..MAX_PRESETS).find(|&i| MealPreset::read(&mut next, i).is_none()) {
                 editor.draft.write(&mut next, index);
                 preset_name(&mut next, index).clear();
                 if persist(config, next, "已保存新组合") {
                     editor.selected = Some(index);
                 }
             } else {
-                set_status("已保存 16 套组合，选中一套即可更新");
+                set_status(&alloc::format!("已保存 {MAX_PRESETS} 套组合，选中一套即可更新"));
             }
         }
         if let Some(index) = editor.selected {
@@ -406,7 +497,7 @@ fn render_menu() {
         }
         forge::imgui::same_line(0.0, 8.0);
         if forge::imgui::button(c"新建", size) {
-            *editor = Editor { draft: MealPreset::EMPTY, selected: None, rename: [0; 128] };
+            *editor = Editor::EMPTY;
             set_status("");
         }
         let status = &*core::ptr::addr_of!(STATUS);
@@ -415,7 +506,10 @@ fn render_menu() {
         }
 
         forge::imgui::separator();
-        if forge::imgui::tree_node(c"保存的组合") {
+        let count = (0..MAX_PRESETS).filter(|&index| MealPreset::read(config, index).is_some()).count();
+        let title = alloc::ffi::CString::new(alloc::format!("保存的组合 {count}/{MAX_PRESETS}###saved-presets"))
+            .unwrap_or_default();
+        if forge::imgui::tree_node(&title) {
             render_saved_presets(config, editor);
             forge::imgui::tree_pop();
         }
@@ -425,7 +519,7 @@ fn render_menu() {
 
 fn compact_presets(config: &mut Config) {
     let mut destination = 0;
-    for source in 0..16 {
+    for source in 0..MAX_PRESETS {
         let Some(preset) = MealPreset::read(config, source) else { continue };
         if destination != source {
             preset.write(config, destination);
@@ -455,9 +549,9 @@ unsafe fn render_saved_presets(config: &mut Config, editor: &mut Editor) {
     use forge::sys::imgui::{ImGuiInputTextFlags, ImGuiPopupFlags, ImGuiSelectableFlags, ImGuiWindowFlags};
 
     let size = ImVec2::new(0.0, 0.0);
-    let mut order = [0; 16];
+    let mut order = [0; MAX_PRESETS];
     let mut count = 0;
-    for index in 0..16 {
+    for index in 0..MAX_PRESETS {
         let Some(preset) = MealPreset::read(config, index) else { continue };
         order[count] = index;
         count += 1;
@@ -488,6 +582,7 @@ unsafe fn render_saved_presets(config: &mut Config, editor: &mut Editor) {
         let mut selected = editor.selected == Some(index);
         if imgui::selectable_toggle(&title, &mut selected, ImGuiSelectableFlags::None, size) {
             editor.draft = preset;
+            editor.system = primary_meal_system(preset.meal);
             editor.selected = Some(index);
             set_status("");
         }

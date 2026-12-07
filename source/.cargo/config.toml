@@ -5,6 +5,9 @@ target = "armv7a-none-eabi.json"
 rustflags = [
     "-C", "link-arg=-z",
     "-C", "link-arg=text",
+    # Recomp's guest interpreter does not support every NEON integer instruction.
+    "-C", "no-vectorize-loops",
+    "-C", "no-vectorize-slp",
 ]
 
 [unstable]

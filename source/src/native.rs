@@ -1,11 +1,15 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use super::{Config, MealPreset, COMBOS, MEAL_NAMES, POOL_DAILY, POOL_WINE};
+use super::{Config, MealPreset, COMBOS, MAX_PRESETS, MEAL_NAMES, POOL_DAILY, POOL_WINE};
 
 const INPUT_SLOT: u32 = 0x183931c;
 const KITCHEN_SLOT: u32 = 0x18391c4;
 const SAVED_LABEL: &[u8] = "保存的组合\0".as_bytes();
 const EMPTY_LABEL: &[u8] = b"\0";
+const SAUCE_LIST_CAPACITY: usize = 68;
+const SAUCE_ROW_COUNT: usize = 8;
+const SAUCE_FIRST_ROW: u32 = 8;
+const _: () = assert!(MAX_PRESETS <= SAUCE_LIST_CAPACITY);
 
 #[derive(Clone, Copy)]
 struct NativePreset {
@@ -17,12 +21,12 @@ struct NativePreset {
 
 const EMPTY: NativePreset = NativePreset { meal: 0, combo: 0, skills: [0; 3], name: [0; 128] };
 static SNAPSHOT_LOCK: AtomicBool = AtomicBool::new(false);
-static mut PUBLISHED: ([NativePreset; 16], usize, u32) = ([EMPTY; 16], 0, 0);
+static mut PUBLISHED: ([NativePreset; MAX_PRESETS], usize, u32) = ([EMPTY; MAX_PRESETS], 0, 0);
 
 pub(super) fn publish(config: &mut Config) {
-    let mut recipes = [EMPTY; 16];
+    let mut recipes = [EMPTY; MAX_PRESETS];
     let mut count = 0;
-    for index in 0..16 {
+    for index in 0..MAX_PRESETS {
         let Some(preset) = MealPreset::read(config, index) else { continue };
         let Some(combo) = COMBOS.get(preset.combo as usize) else { continue };
         let Some(meal) = MEAL_NAMES.get(preset.meal as usize) else { continue };
@@ -95,7 +99,7 @@ struct Session {
     menu: u32,
     screen: Screen,
     root: [[u32; 2]; 4],
-    recipes: [NativePreset; 16],
+    recipes: [NativePreset; MAX_PRESETS],
     count: usize,
     revision: u32,
     selected: usize,
@@ -107,7 +111,7 @@ struct Session {
 
 static mut SESSION: Session = Session {
     menu: 0, screen: Screen::Root, root: [[0; 2]; 4],
-    recipes: [EMPTY; 16], count: 0, revision: 0, selected: 0, order: EMPTY,
+    recipes: [EMPTY; MAX_PRESETS], count: 0, revision: 0, selected: 0, order: EMPTY,
     returning_to_root: false, patch: None, dish_selection: None,
 };
 
@@ -500,6 +504,30 @@ fn set_list_layout(gui: u32) {
     }
 }
 
+#[forge::hook(offset = 0x5c0250)]
+fn draw_list_rows(gui: u32) {
+    original!(gui);
+    let session = unsafe { &*core::ptr::addr_of!(SESSION) };
+    if read32(gui, 0x5c) != session.menu || session.screen != Screen::List {
+        return;
+    }
+    let display = read32(gui, 0x4c);
+    if read8(display, 0) != 2 {
+        return;
+    }
+    let first = read8(display, 4) as usize;
+    let selected = read8(display, 2) as usize;
+    let text_palette = game!(0x550354, extern "C" fn(u32, u32, u32, u32) -> u32);
+    let color_text = game!(0x56e6fc, extern "C" fn(u32, u32, u32, u32));
+    for (row, preset) in session.recipes[..session.count].iter().skip(first).take(SAUCE_ROW_COUNT).enumerate() {
+        if !meal_unlocked(preset.meal) {
+            // Use the unavailable-item palette from the game's other canteen rows.
+            let palette = text_palette(0, u32::from(row == selected), 0, 0);
+            color_text(gui, SAUCE_FIRST_ROW + row as u32, 2, palette);
+        }
+    }
+}
+
 #[forge::hook(offset = 0x1a5d5c)]
 fn finish_meal(kitchen: u32, dish: i32, combo: i32, context: u32) {
     original!(kitchen, dish, combo, context);
@@ -521,7 +549,7 @@ pub(super) fn install() -> bool {
     for (offset, expected) in [
         (0x7318e0, 0xe92d4bf0), (0x731cdc, 0xe92d4010), (0x731f48, 0xe92d48f0),
         (0x732208, 0xe92d41f0), (0x7323f8, 0xe92d4010), (0x736534, 0xe3510000),
-        (0x736594, 0xe92d4010), (0x5bf7d0, 0xe92d4ff0), (0x735e6c, 0xe92d4ff0),
+        (0x736594, 0xe92d4010), (0x5bf7d0, 0xe92d4ff0), (0x5c0250, 0xe92d4ff0), (0x735e6c, 0xe92d4ff0),
         (0x1a5d5c, 0xe92d47f0), (0x1a6340, 0xe92d41f0), (0x734d74, 0xe92d4830),
     ] {
         if read32(base, offset) != expected { return false; }
@@ -534,6 +562,7 @@ pub(super) fn install() -> bool {
     let _ = forge::install_hook!(base, sauce_name);
     let _ = forge::install_hook!(base, sauce_suffix);
     let _ = forge::install_hook!(base, set_list_layout);
+    let _ = forge::install_hook!(base, draw_list_rows);
     let _ = forge::install_hook!(base, finish_meal);
     let _ = forge::install_hook!(base, show_hint);
     true
