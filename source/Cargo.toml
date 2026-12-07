@@ -1,0 +1,15 @@
+[package]
+name = "custom-meals"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[workspace]
+
+[dependencies]
+mhgu-forge = { version = "1.5.0", features = ["imgui", "config", "allocator"] }
